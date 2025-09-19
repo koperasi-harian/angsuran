@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Pembayaran Angsuran Koperasi Harian</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: Arial, sans-serif; padding: 10px; background: #f5f5f5; }
+    h2 { text-align: center; }
+    form, table { background: #fff; padding: 10px; border-radius: 10px; margin-bottom: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    input, select { width: 100%; padding: 8px; margin: 6px 0; border: 1px solid #80bdff; border-radius: 5px; background-color: #f0f9ff; }
+    input:focus, select:focus { outline: none; border-color: #007bff; background-color: #e6f2ff; }
+    button { background: linear-gradient(90deg, #007bff, #0056b3); color: #fff; border: none; padding: 8px; border-radius: 5px; cursor: pointer; margin: 2px 0; }
+    button:hover { opacity: 0.85; }
+    #resetBtn { background: #dc3545; margin-top: 10px; }
+    #resetBtn:hover { background: #a71d2a; }
+    .hapus-btn, .pdf-btn, #printBtn, #bluetoothPrintBtn { background: #6c757d; color: white; padding: 5px 8px; border: none; border-radius: 4px; cursor: pointer; margin: 2px; }
+    .hapus-btn { background: #dc3545; }
+    .hapus-btn:hover { background: #a71d2a; }
+    .pdf-btn:hover, #printBtn:hover, #bluetoothPrintBtn:hover { background: #495057; }
+    table { width: 100%; border-collapse: collapse; }
+    table th, table td { padding: 8px; border: 1px solid #ddd; text-align: center; }
+    td.nama-nasabah { color: blue; cursor: pointer; text-decoration: underline; }
+    table thead { background-color: #007bff; color: white; }
+    table tbody tr:nth-child(even) { background-color: #f9f9f9; }
+    table tbody tr:nth-child(odd) { background-color: #eef6ff; }
+    td.status-lunas { color: green; font-weight: bold; background-color: #d4edda; }
+    td.status-berjalan { color: red; font-weight: bold; background-color: #f8d7da; }
+    tr.bayar-terakhir { background-color: #fff3cd !important; transition: background-color 1s ease; }
+    @media screen and (max-width: 600px) {
+      table, thead, tbody, th, td, tr { display: block; width: 100%; }
+      table thead { display: none; }
+      table tbody tr { margin-bottom: 10px; border: 1px solid #ddd; border-radius: 5px; padding: 8px; background-color: #eef6ff; }
+      table tbody td { display: flex; justify-content: space-between; padding: 5px 8px; border: none; border-bottom: 1px solid #ddd; }
+      table tbody td:last-child { border-bottom: none; }
+      td.nama-nasabah { text-align: left; }
+    }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+</head>
+<body>
+
+<h2>Pembayaran Angsuran Koperasi Harian</h2>
+
+<form id="angsuranForm">
+  <label>Nama Nasabah:</label>
+  <input type="text" id="nama" placeholder="Masukkan nama nasabah" required>
+
+  <label>Pinjaman Awal (Rp):</label>
+  <input type="number" id="pinjaman" placeholder="contoh: 300000" required>
+
+  <label>Pilih Tempo:</label>
+  <select id="tempo" required>
+    <option value="24">24 Hari</option>
+    <option value="30">30 Hari</option>
+  </select>
+
+  <button type="submit">Tambah Nasabah</button>
+</form>
+
+<table id="dataTable">
+  <thead>
+    <tr>
+      <th>No Sebekan</th>
+      <th>Nama</th>
+      <th>Pinjaman Awal</th>
+      <th>Tempo</th>
+      <th>Sisa Hari</th>
+      <th>Angsuran per Hari</th>
+      <th>Total Dibayar</th>
+      <th>Sisa Saldo</th>
+      <th>Status</th>
+      <th>Aksi</th>
+    </tr>
+  </thead>
+  <tbody></tbody>
+</table>
+
+<button id="printBtn">Cetak ke Printer Thermal 58mm</button>
+<button id="bluetoothPrintBtn">Cetak HP/Bluetooth via PDF</button>
+<button id="resetBtn">Reset Semua Data</button>
+
+<script>
+const form = document.getElementById('angsuranForm');
+const tableBody = document.querySelector('#dataTable tbody');
+const resetBtn = document.getElementById('resetBtn');
+const printBtn = document.getElementById('printBtn');
+const bluetoothPrintBtn = document.getElementById('bluetoothPrintBtn');
+const { jsPDF } = window.jspdf;
+
+let nasabahData = JSON.parse(localStorage.getItem("nasabahData")) || {};
+
+function renderTable() {
+  tableBody.innerHTML = "";
+  for (let nama in nasabahData) {
+    let data = nasabahData[nama];
+    let statusClass = data.sisa <= 0 ? "status-lunas" : "status-berjalan";
+    let statusText = data.sisa <= 0 ? "LUNAS" : "BERJALAN";
+    let nomorSebekan = data.tempoAwal - data.sisaHari; // mulai dari 0
+    let row = `<tr>
+      <td>${nomorSebekan}</td>
+      <td class="nama-nasabah" data-nama="${nama}">${nama}</td>
+      <td>Rp ${data.pinjaman.toLocaleString()}</td>
+      <td>${data.tempoAwal} Hari</td>
+      <td>${data.sisaHari} Hari</td>
+      <td>Rp ${data.perHari.toLocaleString()}</td>
+      <td>Rp ${data.totalBayar.toLocaleString()}</td>
+      <td>Rp ${data.sisa.toLocaleString()}</td>
+      <td class="${statusClass}">${statusText}</td>
+      <td>
+        <button class="pdf-btn" data-nama="${nama}">PDF</button>
+        <button class="hapus-btn" data-nama="${nama}">Hapus</button>
+      </td>
+    </tr>`;
+    tableBody.innerHTML += row;
+  }
+
+  document.querySelectorAll(".nama-nasabah").forEach(cell => {
+    cell.addEventListener("click", function() { bayarAngsuran(this.dataset.nama); });
+  });
+
+  document.querySelectorAll(".hapus-btn").forEach(btn => {
+    btn.addEventListener("click", function() {
+      let nama = this.dataset.nama;
+      if(confirm("Hapus data nasabah: " + nama + " ?")) {
+        delete nasabahData[nama];
+        localStorage.setItem("nasabahData", JSON.stringify(nasabahData));
+        renderTable();
+      }
+    });
+  });
+
+  document.querySelectorAll(".pdf-btn").forEach(btn => {
+    btn.addEventListener("click", function() { cetakPDF(this.dataset.nama); });
+  });
+}
+
+function bayarAngsuran(nama) {
+  let data = nasabahData[nama];
+  if(data.sisa > 0 && data.sisaHari > 0) {
+    data.sisa -= data.perHari;
+    if(data.sisa < 0) data.sisa = 0;
+    data.totalBayar += data.perHari;
+    data.sisaHari -= 1;
+    localStorage.setItem("nasabahData", JSON.stringify(nasabahData));
+    renderTable();
+
+    document.querySelectorAll("#dataTable tbody tr").forEach(tr => tr.classList.remove("bayar-terakhir"));
+    let baris = Array.from(document.querySelectorAll("#dataTable tbody tr"))
+                     .find(tr => tr.querySelector(".nama-nasabah").dataset.nama === nama);
+    if(baris) baris.classList.add("bayar-terakhir");
+    setTimeout(() => { if(baris) baris.classList.remove("bayar-terakhir"); }, 2000);
+
+  } else { alert("Nasabah sudah lunas atau habis tempo."); }
+}
+
+function cetakPDF(nama) {
+  let data = nasabahData[nama];
+  if(!data) return;
+
+  const doc = new jsPDF({ unit:"mm", format:[58,100] });
+  let centerX = 29;
+
+  doc.setFontSize(12); doc.setFont("helvetica","bold");
+  doc.text("KOPERASI HARIAN", centerX, 10, {align:"center"});
+  doc.setFontSize(10); doc.setFont("helvetica","normal");
+  doc.text("Bukti Angsuran", centerX, 15, {align:"center"});
+  doc.setLineWidth(0.2); doc.line(5,18,53,18);
+
+  let y = 25; doc.setFontSize(9);
+  doc.text(`Nama          : ${nama}`, 5, y); y+=6;
+  doc.text(`Pinjaman      : Rp ${data.pinjaman.toLocaleString()}`, 5, y); y+=6;
+  doc.text(`Tempo         : ${data.tempoAwal} Hari`, 5, y); y+=6;
+  doc.text(`Nomor Sebekan : ${data.tempoAwal - data.sisaHari}`, 5, y); y+=6; // mulai dari 0
+  doc.text(`Sisa Hari     : ${data.sisaHari} Hari`, 5, y); y+=6;
+  doc.text(`Angsuran/Hari : Rp ${data.perHari.toLocaleString()}`, 5, y); y+=6;
+  doc.text(`Total Dibayar : Rp ${data.totalBayar.toLocaleString()}`, 5, y); y+=6;
+  doc.text(`Sisa Saldo    : Rp ${data.sisa.toLocaleString()}`, 5, y); y+=6;
+
+  let status = data.sisa <= 0 ? "LUNAS" : "BERJALAN";
+  doc.setFont("helvetica","bold"); doc.text(`Status        : ${status}`, 5, y); y+=10;
+
+  doc.setFont("helvetica","normal"); doc.line(5,y,53,y); y+=8;
+  let now = new Date(); doc.setFontSize(8);
+  doc.text(`Dicetak: ${now.toLocaleDateString()} ${now.toLocaleTimeString()}`, centerX, y, {align:"center"}); y+=5;
+  doc.text("Terima kasih atas pembayaran Anda", centerX, y, {align:"center"}); y+=5;
+  doc.text("~ Simpan struk ini sebagai bukti ~", centerX, y, {align:"center"});
+
+  doc.save("Struk_" + nama + ".pdf");
+}
+
+renderTable();
+
+form.addEventListener('submit',function(e){
+  e.preventDefault();
+  let nama=document.getElementById('nama').value.trim();
+  let pinjaman=parseInt(document.getElementById('pinjaman').value);
+  let tempo=parseInt(document.getElementById('tempo').value);
+  if(!nasabahData[nama]){
+    let saldo=Math.round(pinjaman*1.2);
+    let perHari=Math.round(saldo/tempo);
+    nasabahData[nama]={pinjaman, tempoAwal: tempo, sisaHari: tempo, perHari, sisa: saldo, totalBayar:0};
+  } else { alert("Nasabah sudah terdaftar!"); }
+  localStorage.setItem("nasabahData",JSON.stringify(nasabahData));
+  renderTable();
+  form.reset();
+});
+
+resetBtn.addEventListener("click",function(){
+  if(confirm("Yakin ingin menghapus semua data nasabah?")){
+    nasabahData={};
+    localStorage.removeItem("nasabahData");
+    renderTable();
+  }
+});
+
+printBtn.addEventListener("click",function(){
+  let nama=prompt("Masukkan nama nasabah untuk dicetak struk:");
+  if(!nama||!nasabahData[nama]){ alert("Nama nasabah tidak valid!"); return; }
+  let data=nasabahData[nama];
+  let printWindow=window.open('','','width=300,height=500');
+  let now=new Date();
+  printWindow.document.write(`<html><head><title>Struk ${nama}</title>
+    <style>body{font-family:Arial;font-size:12px;width:58mm}.center{text-align:center}.line{border-top:1px dashed #000;margin:5px 0}</style></head>
+    <body>
+    <div class="center"><b>KOPERASI HARIAN</b><br>Bukti Angsuran</div>
+    <div class="line"></div>
+    Nama          : ${nama}<br>
+    Pinjaman      : Rp ${data.pinjaman.toLocaleString()}<br>
+    Tempo         : ${data.tempoAwal} Hari<br>
+    Nomor Sebekan : ${data.tempoAwal - data.sisaHari}<br>
+    Sisa Hari     : ${data.sisaHari} Hari<br>
+    Angsuran      : Rp ${data.perHari.toLocaleString()}/hari<br>
+    Dibayar       : Rp ${data.totalBayar.toLocaleString()}<br>
+    Sisa          : Rp ${data.sisa.toLocaleString()}<br>
+    Status        : ${data.sisa<=0?"LUNAS":"BERJALAN"}<br>
+    <div class="line"></div>
+    Dicetak: ${now.toLocaleDateString()} ${now.toLocaleTimeString()}<br>
+    <div class="center">Terima kasih atas pembayaran Anda<br>~ Simpan struk ini sebagai bukti ~</div>
+    </body></html>`);
+  printWindow.document.close(); printWindow.focus(); printWindow.print(); printWindow.close();
+});
+
+bluetoothPrintBtn.addEventListener("click", function() {
+  let nama = prompt("Masukkan nama nasabah untuk cetak struk:");
+  if(!nama || !nasabahData[nama]){ alert("Nama nasabah tidak valid!"); return; }
+  cetakPDF(nama);
+  alert("PDF telah dibuat. Silakan buka dan cetak via aplikasi printer di HP Anda.");
+});
+</script>
+
+</body>
+</html>
